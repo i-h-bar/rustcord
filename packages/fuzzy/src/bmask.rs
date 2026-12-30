@@ -1,12 +1,14 @@
-use crate::ToBytes;
-
 /// Scalar Jaro-Winkler over ASCII bytes (u64-bitmask implementation).
 ///
 /// Kept public as the pure-scalar reference used by the benches and the
 /// SIMD equivalence tests. For the fastest available implementation, use
 /// [`crate::jaro_winkler_ascii_simd`] — it returns bit-identical scores.
 #[allow(clippy::cast_precision_loss)]
-pub fn jaro_winkler_ascii_bitmask<A: ToBytes, B: ToBytes>(a: &A, b: &B) -> f32 {
+pub fn jaro_winkler_ascii_bitmask<A, B>(a: &A, b: &B) -> f32
+where
+    A: AsRef<str> + ?Sized,
+    B: AsRef<str> + ?Sized,
+{
     // The u64 match masks can only track 64 positions; longer inputs
     // degrade to a comparison of their first 64 bytes.
     jaro_winkler_bytes(crate::truncate_bytes64(a), crate::truncate_bytes64(b))
@@ -83,7 +85,7 @@ mod tests {
         let a = "CRATE";
         let b = "TRACE";
 
-        let answer = jaro_winkler_ascii_bitmask(&a, &b);
+        let answer = jaro_winkler_ascii_bitmask(a, b);
 
         assert_eq!(answer, 0.73333335)
     }
@@ -93,7 +95,7 @@ mod tests {
         let a = "lightning bolt";
         let b = "lightning bolt";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -101,7 +103,7 @@ mod tests {
         let a = "";
         let b = "";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -109,7 +111,7 @@ mod tests {
         let a = "card";
         let b = "";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 0.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 0.0);
     }
 
     #[test]
@@ -117,7 +119,7 @@ mod tests {
         let a = "abc";
         let b = "xyz";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 0.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 0.0);
     }
 
     #[test]
@@ -126,7 +128,7 @@ mod tests {
         let a = "gitrog monster";
         let b = "gitrog monstr";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.75, "Expected score > 0.75, got {}", score);
     }
 
@@ -136,7 +138,7 @@ mod tests {
         let a = "Lightning Bolt";
         let b = "lightning bolt";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score < 1.0, "Should be case-sensitive");
     }
 
@@ -145,7 +147,7 @@ mod tests {
         let a = "the gitrog monster is a legendary frog horror creature";
         let b = "the gitrog monster is a legendary frog horor creature";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.9, "Should handle long strings with minor typos");
     }
 
@@ -154,7 +156,7 @@ mod tests {
         let a = "a";
         let b = "b";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 0.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 0.0);
     }
 
     #[test]
@@ -162,7 +164,7 @@ mod tests {
         let a = "x";
         let b = "x";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -172,8 +174,8 @@ mod tests {
         let with_prefix = "lightning strike";
         let without_prefix = "chain lightning";
 
-        let score_with = jaro_winkler_ascii_bitmask(&a, &with_prefix);
-        let score_without = jaro_winkler_ascii_bitmask(&a, &without_prefix);
+        let score_with = jaro_winkler_ascii_bitmask(a, with_prefix);
+        let score_without = jaro_winkler_ascii_bitmask(a, without_prefix);
 
         assert!(
             score_with > score_without,
@@ -188,7 +190,7 @@ mod tests {
         let a = "martha";
         let b = "marhta";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.9, "Transpositions should still score high");
     }
 
@@ -201,7 +203,7 @@ mod tests {
         assert_eq!(a.len(), 74);
         assert_eq!(b.len(), 74);
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -210,7 +212,7 @@ mod tests {
         let a = "café";
         let b = "cafe";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.0);
     }
 }

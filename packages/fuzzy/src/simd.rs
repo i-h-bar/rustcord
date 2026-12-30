@@ -1,5 +1,3 @@
-use crate::ToBytes;
-
 #[cfg(all(feature = "avx2", not(target_arch = "x86_64")))]
 compile_error!("fuzzy's `avx2` feature requires target_arch = \"x86_64\"");
 
@@ -95,7 +93,7 @@ pub(crate) mod avx2 {
             if candidates != 0 {
                 hash_a |= 1 << i;
                 // Greedy first fit: lowest candidate bit, same as the scalar loop.
-                hash_b |= candidates & candidates.wrapping_neg();
+                hash_b |= candidates.isolate_lowest_one();
                 matches += 1;
             }
         }
@@ -139,7 +137,11 @@ pub(crate) mod avx2 {
 /// Scores are bit-identical to [`crate::jaro_winkler_ascii_bitmask`]; inputs
 /// longer than 64 bytes are truncated to their first 64 bytes.
 #[must_use]
-pub fn jaro_winkler_ascii_simd<A: ToBytes, B: ToBytes>(a: &A, b: &B) -> f32 {
+pub fn jaro_winkler_ascii_simd<A, B>(a: &A, b: &B) -> f32
+where
+    A: AsRef<str> + ?Sized,
+    B: AsRef<str> + ?Sized,
+{
     let a_bytes = crate::truncate_bytes64(a);
     let b_bytes = crate::truncate_bytes64(b);
 
@@ -187,37 +189,37 @@ mod tests {
     #[test]
     fn test_simd_known_score() {
         // Same fixture as the bitmask test suite: exact score must match.
-        assert_eq!(jaro_winkler_ascii_simd(&"CRATE", &"TRACE"), 0.733_333_35);
+        assert_eq!(jaro_winkler_ascii_simd("CRATE", "TRACE"), 0.733_333_35);
     }
 
     #[test]
     fn test_simd_identical() {
         assert_eq!(
-            jaro_winkler_ascii_simd(&"lightning bolt", &"lightning bolt"),
+            jaro_winkler_ascii_simd("lightning bolt", "lightning bolt"),
             1.0
         );
     }
 
     #[test]
     fn test_simd_empty_both() {
-        assert_eq!(jaro_winkler_ascii_simd(&"", &""), 1.0);
+        assert_eq!(jaro_winkler_ascii_simd("", ""), 1.0);
     }
 
     #[test]
     fn test_simd_one_empty() {
-        assert_eq!(jaro_winkler_ascii_simd(&"card", &""), 0.0);
+        assert_eq!(jaro_winkler_ascii_simd("card", ""), 0.0);
     }
 
     #[test]
     fn test_simd_no_matches() {
-        assert_eq!(jaro_winkler_ascii_simd(&"abc", &"xyz"), 0.0);
+        assert_eq!(jaro_winkler_ascii_simd("abc", "xyz"), 0.0);
     }
 
     #[test]
     fn test_simd_over_64_bytes_truncates() {
         let a = "aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggg1234567890";
         let b = "aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggg0987654321";
-        assert_eq!(jaro_winkler_ascii_simd(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_simd(a, b), 1.0);
     }
 
     #[test]
@@ -227,8 +229,8 @@ mod tests {
         let a = "ab\0";
         let b = "ab";
         assert_eq!(
-            jaro_winkler_ascii_simd(&a, &b),
-            crate::jaro_winkler_ascii_bitmask(&a, &b)
+            jaro_winkler_ascii_simd(a, b),
+            crate::jaro_winkler_ascii_bitmask(a, b)
         );
     }
 

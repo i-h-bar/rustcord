@@ -25,8 +25,9 @@
 //! - [`winkliest_match`] / [`winkliest_sort`] — pick the closest candidate, or
 //!   order a set of candidates, against one target. Both use the same
 //!   accelerated dispatch.
-//! - [`ToBytes`] — the trait inputs implement to expose their bytes. Provided
-//!   for `&str` and `String`; implement it on a newtype to score other types.
+//!
+//! Inputs are anything implementing `AsRef<str>` (`&str`, `String`,
+//! `Cow<str>`, ...); implement it on a newtype to score other types.
 //!
 //! # The `avx2` feature
 //!
@@ -45,22 +46,6 @@ mod simd;
 
 pub use bmask::jaro_winkler_ascii_bitmask;
 pub use simd::jaro_winkler_ascii_simd;
-
-pub trait ToBytes {
-    fn to_bytes(&self) -> &[u8];
-}
-
-impl ToBytes for &str {
-    fn to_bytes(&self) -> &[u8] {
-        self.as_bytes()
-    }
-}
-
-impl ToBytes for String {
-    fn to_bytes(&self) -> &[u8] {
-        self.as_bytes()
-    }
-}
 
 /// AVX2/scalar dispatch, skipping the length truncation `jaro_winkler_ascii_simd` does.
 ///
@@ -95,7 +80,7 @@ pub(crate) unsafe fn jaro_winkler_unchecked(a: &[u8], b: &[u8]) -> f32 {
 /// order is returned. Scoring uses the same accelerated dispatch as
 /// [`jaro_winkler_ascii_simd`].
 #[must_use]
-pub fn winkliest_match<A: ToBytes, B: ToBytes, I: IntoIterator<Item = B>>(
+pub fn winkliest_match<A: AsRef<str> + ?Sized, B: AsRef<str>, I: IntoIterator<Item = B>>(
     target: &A,
     heap: I,
 ) -> Option<B> {
@@ -121,7 +106,7 @@ pub fn winkliest_match<A: ToBytes, B: ToBytes, I: IntoIterator<Item = B>>(
 /// The relative order of equal-scored candidates is unspecified.
 /// Scoring uses the same accelerated dispatch as [`jaro_winkler_ascii_simd`].
 #[must_use]
-pub fn winkliest_sort<A: ToBytes, B: ToBytes, I: IntoIterator<Item = B>>(
+pub fn winkliest_sort<A: AsRef<str> + ?Sized, B: AsRef<str>, I: IntoIterator<Item = B>>(
     target: &A,
     heap: I,
 ) -> Vec<B> {
@@ -146,8 +131,8 @@ pub fn winkliest_sort<A: ToBytes, B: ToBytes, I: IntoIterator<Item = B>>(
 /// Truncate a value's bytes to the first 64 (the length the kernels can score).
 #[must_use]
 #[inline]
-pub(crate) fn truncate_bytes64(target: &impl ToBytes) -> &[u8] {
-    truncate64(target.to_bytes())
+pub(crate) fn truncate_bytes64<T: AsRef<str> + ?Sized>(target: &T) -> &[u8] {
+    truncate64(target.as_ref().as_bytes())
 }
 
 /// Truncate a byte slice to its first 64 bytes.
@@ -180,7 +165,7 @@ mod tests {
         let a = "CRATE";
         let b = "TRACE";
 
-        let answer = jaro_winkler_ascii_bitmask(&a, &b);
+        let answer = jaro_winkler_ascii_bitmask(a, b);
 
         assert_eq!(answer, 0.73333335)
     }
@@ -190,7 +175,7 @@ mod tests {
         let a = "CRATE";
         let b = ["TRACE", "sdasda", "sadasdasd"];
 
-        assert_eq!(winkliest_match(&a, b), Some("TRACE"))
+        assert_eq!(winkliest_match(a, b), Some("TRACE"))
     }
 
     #[test]
@@ -198,7 +183,7 @@ mod tests {
         let a = "CRATE";
         let b: [&str; 0] = [];
 
-        assert_eq!(winkliest_match(&a, b), None)
+        assert_eq!(winkliest_match(a, b), None)
     }
 
     #[test]
@@ -206,7 +191,7 @@ mod tests {
         let a = "lightning bolt";
         let b = "lightning bolt";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -214,7 +199,7 @@ mod tests {
         let a = "";
         let b = "";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -222,7 +207,7 @@ mod tests {
         let a = "card";
         let b = "";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 0.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 0.0);
     }
 
     #[test]
@@ -230,7 +215,7 @@ mod tests {
         let a = "abc";
         let b = "xyz";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 0.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 0.0);
     }
 
     #[test]
@@ -239,7 +224,7 @@ mod tests {
         let a = "gitrog monster";
         let b = "gitrog monstr";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.75, "Expected score > 0.75, got {}", score);
     }
 
@@ -249,7 +234,7 @@ mod tests {
         let a = "Lightning Bolt";
         let b = "lightning bolt";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score < 1.0, "Should be case-sensitive");
     }
 
@@ -258,7 +243,7 @@ mod tests {
         let a = "the gitrog monster is a legendary frog horror creature";
         let b = "the gitrog monster is a legendary frog horor creature";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.9, "Should handle long strings with minor typos");
     }
 
@@ -267,7 +252,7 @@ mod tests {
         let a = "a";
         let b = "b";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 0.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 0.0);
     }
 
     #[test]
@@ -275,7 +260,7 @@ mod tests {
         let a = "x";
         let b = "x";
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -285,8 +270,8 @@ mod tests {
         let with_prefix = "lightning strike";
         let without_prefix = "chain lightning";
 
-        let score_with = jaro_winkler_ascii_bitmask(&a, &with_prefix);
-        let score_without = jaro_winkler_ascii_bitmask(&a, &without_prefix);
+        let score_with = jaro_winkler_ascii_bitmask(a, with_prefix);
+        let score_without = jaro_winkler_ascii_bitmask(a, without_prefix);
 
         assert!(
             score_with > score_without,
@@ -301,7 +286,7 @@ mod tests {
         let a = "martha";
         let b = "marhta";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.9, "Transpositions should still score high");
     }
 
@@ -314,7 +299,7 @@ mod tests {
             "gideon of the trials",
         ];
 
-        let result = winkliest_match(&target, candidates);
+        let result = winkliest_match(target, candidates);
         // "gitrog monstre" is closer in length and has fewer differences
         assert_eq!(result, Some("gitrog monstre"));
     }
@@ -325,7 +310,7 @@ mod tests {
         let target = "lightning bolt";
         let candidates = ["lightning bolt", "lightning strike", "chain lightning"];
 
-        let result = winkliest_match(&target, candidates);
+        let result = winkliest_match(target, candidates);
         assert_eq!(result, Some("lightning bolt"));
     }
 
@@ -334,7 +319,7 @@ mod tests {
         let target = "lightnig bolt";
         let candidates = ["lightning bolt", "lightning strike", "chain lightning"];
 
-        let result = winkliest_match(&target, candidates);
+        let result = winkliest_match(target, candidates);
         assert_eq!(result, Some("lightning bolt"));
     }
 
@@ -350,16 +335,16 @@ mod tests {
 
         // Premise: the two candidates really do tie.
         assert_eq!(
-            jaro_winkler_ascii_simd(&target, &first),
-            jaro_winkler_ascii_simd(&target, &last),
+            jaro_winkler_ascii_simd(target, first),
+            jaro_winkler_ascii_simd(target, last),
             "candidates must tie for this to exercise tie-breaking",
         );
 
         // The last equal-max candidate wins...
-        assert_eq!(winkliest_match(&target, [first, last]), Some(last));
+        assert_eq!(winkliest_match(target, [first, last]), Some(last));
         // ...and swapping the order flips which one wins, confirming the
         // choice is by iteration order, not by value.
-        assert_eq!(winkliest_match(&target, [last, first]), Some(first));
+        assert_eq!(winkliest_match(target, [last, first]), Some(first));
     }
 
     #[test]
@@ -367,7 +352,7 @@ mod tests {
         let target = "lightning bolt";
         let candidates = ["chain lightning", "lightning strike", "lightning bolt"];
 
-        let result = winkliest_sort(&target, candidates);
+        let result = winkliest_sort(target, candidates);
         assert_eq!(result[0], "lightning bolt");
     }
 
@@ -376,7 +361,7 @@ mod tests {
         let target = "lightning bolt";
         let candidates: [&str; 0] = [];
 
-        let result = winkliest_sort(&target, candidates);
+        let result = winkliest_sort(target, candidates);
         assert!(result.is_empty());
     }
 
@@ -389,20 +374,8 @@ mod tests {
             "gideon of the trials",
         ];
 
-        let result = winkliest_sort(&target, candidates);
+        let result = winkliest_sort(target, candidates);
         assert_eq!(result.len(), 3);
-    }
-
-    #[test]
-    fn test_to_bytes_trait_string() {
-        let s = String::from("test");
-        assert_eq!(s.to_bytes(), b"test");
-    }
-
-    #[test]
-    fn test_to_bytes_trait_str() {
-        let s = "test";
-        assert_eq!(s.to_bytes(), b"test");
     }
 
     #[test]
@@ -414,7 +387,7 @@ mod tests {
         assert_eq!(a.len(), 74);
         assert_eq!(b.len(), 74);
 
-        assert_eq!(jaro_winkler_ascii_bitmask(&a, &b), 1.0);
+        assert_eq!(jaro_winkler_ascii_bitmask(a, b), 1.0);
     }
 
     #[test]
@@ -424,9 +397,19 @@ mod tests {
         let a = "CRATE";
         let candidates = ["TRACE", "zzz", "sdasda"];
 
-        let result = winkliest_match(&a, candidates.into_iter().filter(|s| s.len() > 3));
+        let result = winkliest_match(a, candidates.into_iter().filter(|s| s.len() > 3));
 
         assert_eq!(result, Some("TRACE"));
+    }
+
+    #[test]
+    fn test_accepts_unsized_str() {
+        // Passing a plain `&str` infers `str` for the type parameter, which
+        // only compiles while the bounds are relaxed with `?Sized`.
+        assert_eq!(jaro_winkler_ascii_bitmask("bolt", "bolt"), 1.0);
+        assert_eq!(jaro_winkler_ascii_simd("bolt", "bolt"), 1.0);
+        assert_eq!(winkliest_match("bolt", ["bolt", "shock"]), Some("bolt"));
+        assert_eq!(winkliest_sort("bolt", ["shock", "bolt"]), ["bolt", "shock"]);
     }
 
     #[test]
@@ -435,7 +418,7 @@ mod tests {
         let a = "café";
         let b = "cafe";
 
-        let score = jaro_winkler_ascii_bitmask(&a, &b);
+        let score = jaro_winkler_ascii_bitmask(a, b);
         assert!(score > 0.0);
     }
 
@@ -453,11 +436,11 @@ mod tests {
             "bolt",
         ];
 
-        let sorted = winkliest_sort(&target, candidates);
+        let sorted = winkliest_sort(target, candidates);
 
         let mut expected: Vec<(f32, &str)> = candidates
             .iter()
-            .map(|c| (jaro_winkler_ascii_bitmask(&target, c), *c))
+            .map(|c| (jaro_winkler_ascii_bitmask(target, c), *c))
             .collect();
         expected.sort_by(|(x, _), (y, _)| y.partial_cmp(x).unwrap_or(Ordering::Equal));
         let expected: Vec<&str> = expected.into_iter().map(|(_, c)| c).collect();

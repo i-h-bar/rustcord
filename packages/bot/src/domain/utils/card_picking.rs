@@ -1,14 +1,13 @@
 use contracts::card::Card;
-use fuzzy::ToBytes;
 
 /// Local wrapper letting `Card` plug into `fuzzy::winkliest_sort`'s
 /// `ToBytes` bound without giving `contracts` a dependency on `fuzzy` (or
 /// vice versa) just for this one trait impl.
 struct CardByName(Card);
 
-impl ToBytes for CardByName {
-    fn to_bytes(&self) -> &[u8] {
-        self.0.normalised_name().as_bytes()
+impl AsRef<str> for CardByName {
+    fn as_ref(&self) -> &str {
+        self.0.normalised_name()
     }
 }
 
